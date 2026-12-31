@@ -1,0 +1,248 @@
+package com.example.luckyspinpro; // <-- यहाँ अपना पैकेज नाम लिखें
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.view.animation.Animation;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.RotateAnimation;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.annotation.NonNull;
+import androidx.appcompat.app.AppCompatActivity;
+
+import com.google.android.gms.ads.AdError;
+import com.google.android.gms.ads.AdRequest;
+import com.google.android.gms.ads.FullScreenContentCallback;
+import com.google.android.gms.ads.LoadAdError;
+import com.google.android.gms.ads.MobileAds;
+import com.google.android.gms.ads.rewarded.RewardedAd;
+import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback;
+
+import java.util.Random;
+
+public class MainActivity extends AppCompatActivity {
+
+    private WheelView spinWheelView;
+    private TextView tvCoins, tvSpinsLeft, tvTopCoins;
+    private Button btnSpin, btnWatchAd;
+
+    private int coins = 0;
+    private int spinsLeft = 10;
+    private float currentDegree = 0f;
+    private boolean isSpinning = false;
+
+    private SharedPreferences prefs;
+    private RewardedAd mRewardedAd;
+
+    // Google Test Rewarded Ad Unit ID
+    private static final String AD_UNIT_ID = "ca-app-pub-3940256099942544/5224354917";
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        // 1. सेव किया हुआ डेटा लोड करें
+        prefs = getSharedPreferences("LuckySpinData", Context.MODE_PRIVATE);
+        coins = prefs.getInt("coins", 0);
+        spinsLeft = prefs.getInt("spinsLeft", 10);
+
+        // 2. AdMob शुरू करें और विज्ञापन लोड करें
+        MobileAds.initialize(this, status -> {});
+        loadRewardedAd();
+
+        // 3. पूरा ऐप स्क्रीन (UI) इसी कोड से बनाएं
+        createAppUI();
+        updateUI();
+    }
+
+    private void createAppUI() {
+        // मुख्य डार्क बैकग्राउंड लेआउट
+        LinearLayout rootLayout = new LinearLayout(this);
+        rootLayout.setOrientation(LinearLayout.VERTICAL);
+        rootLayout.setBackgroundColor(Color.parseColor("#111625"));
+        rootLayout.setPadding(40, 40, 40, 40);
+        rootLayout.setGravity(Gravity.CENTER_HORIZONTAL);
+
+        // --- टॉप हेडर (नाम और कॉइन बैज) ---
+        LinearLayout headerLayout = new LinearLayout(this);
+        headerLayout.setOrientation(LinearLayout.HORIZONTAL);
+        headerLayout.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams headerParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        headerParams.setMargins(0, 10, 0, 50);
+        headerLayout.setLayoutParams(headerParams);
+
+        TextView tvTitle = new TextView(this);
+        tvTitle.setText("🎡 Lucky Spin Pro");
+        tvTitle.setTextColor(Color.parseColor("#FFD700"));
+        tvTitle.setTextSize(22f);
+        tvTitle.setTypeface(null, Typeface.BOLD);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        tvTitle.setLayoutParams(titleParams);
+
+        tvTopCoins = new TextView(this);
+        tvTopCoins.setTextColor(Color.parseColor("#FFD700"));
+        tvTopCoins.setTextSize(16f);
+        tvTopCoins.setTypeface(null, Typeface.BOLD);
+        tvTopCoins.setPadding(35, 15, 35, 15);
+        GradientDrawable badgeBg = new GradientDrawable();
+        badgeBg.setColor(Color.parseColor("#1D2436"));
+        badgeBg.setCornerRadius(50f);
+        badgeBg.setStroke(3, Color.parseColor("#00E676"));
+        tvTopCoins.setBackground(badgeBg);
+
+        headerLayout.addView(tvTitle);
+        headerLayout.addView(tvTopCoins);
+        rootLayout.addView(headerLayout);
+
+        // --- स्कोर कार्ड (कॉइन्स और स्पिन बचे) ---
+        LinearLayout scoreCard = new LinearLayout(this);
+        scoreCard.setOrientation(LinearLayout.HORIZONTAL);
+        scoreCard.setPadding(30, 30, 30, 30);
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setColor(Color.parseColor("#1C2233"));
+        cardBg.setCornerRadius(30f);
+        scoreCard.setBackground(cardBg);
+        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cardParams.setMargins(0, 0, 0, 60);
+        scoreCard.setLayoutParams(cardParams);
+
+        tvCoins = new TextView(this);
+        tvCoins.setTextColor(Color.parseColor("#00E676"));
+        tvCoins.setTextSize(18f);
+        tvCoins.setTypeface(null, Typeface.BOLD);
+        tvCoins.setGravity(Gravity.CENTER);
+        tvCoins.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        tvSpinsLeft = new TextView(this);
+        tvSpinsLeft.setTextColor(Color.parseColor("#FFD700"));
+        tvSpinsLeft.setTextSize(18f);
+        tvSpinsLeft.setTypeface(null, Typeface.BOLD);
+        tvSpinsLeft.setGravity(Gravity.CENTER);
+        tvSpinsLeft.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        scoreCard.addView(tvCoins);
+        scoreCard.addView(tvSpinsLeft);
+        rootLayout.addView(scoreCard);
+
+        // --- स्पिन व्हील और ऊपर वाला लाल तीर ---
+        FrameLayout wheelContainer = new FrameLayout(this);
+        int wheelSize = (int) (getResources().getDisplayMetrics().widthPixels * 0.80);
+        LinearLayout.LayoutParams wheelContainerParams = new LinearLayout.LayoutParams(wheelSize, wheelSize + 50);
+        wheelContainerParams.setMargins(0, 10, 0, 70);
+        wheelContainer.setLayoutParams(wheelContainerParams);
+
+        spinWheelView = new WheelView(this);
+        FrameLayout.LayoutParams wheelParams = new FrameLayout.LayoutParams(wheelSize, wheelSize);
+        wheelParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        spinWheelView.setLayoutParams(wheelParams);
+
+        PointerView pointerView = new PointerView(this);
+        FrameLayout.LayoutParams pointerParams = new FrameLayout.LayoutParams(90, 90);
+        pointerParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        pointerView.setLayoutParams(pointerParams);
+
+        wheelContainer.addView(spinWheelView);
+        wheelContainer.addView(pointerView);
+        rootLayout.addView(wheelContainer);
+
+        // --- हरा बटन: स्पिन करें (SPIN) ---
+        btnSpin = new Button(this);
+        btnSpin.setText("स्पिन करें (SPIN)");
+        btnSpin.setTextColor(Color.BLACK);
+        btnSpin.setTextSize(18f);
+        btnSpin.setTypeface(null, Typeface.BOLD);
+        GradientDrawable greenBtnBg = new GradientDrawable();
+        greenBtnBg.setColor(Color.parseColor("#00D26A"));
+        greenBtnBg.setCornerRadius(60f);
+        btnSpin.setBackground(greenBtnBg);
+        LinearLayout.LayoutParams spinBtnParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 145);
+        spinBtnParams.setMargins(20, 10, 20, 30);
+        btnSpin.setLayoutParams(spinBtnParams);
+        rootLayout.addView(btnSpin);
+
+        // --- नीला बटन: ऐड देखें (+3 फ्री स्पिन) ---
+        btnWatchAd = new Button(this);
+        btnWatchAd.setText("🎬 ऐड देखें (+3 फ्री स्पिन)");
+        btnWatchAd.setTextColor(Color.WHITE);
+        btnWatchAd.setTextSize(16f);
+        btnWatchAd.setTypeface(null, Typeface.BOLD);
+        GradientDrawable blueBtnBg = new GradientDrawable();
+        blueBtnBg.setColor(Color.parseColor("#2979FF"));
+        blueBtnBg.setCornerRadius(35f);
+        btnWatchAd.setBackground(blueBtnBg);
+        LinearLayout.LayoutParams adBtnParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 130);
+        adBtnParams.setMargins(40, 0, 40, 20);
+        btnWatchAd.setLayoutParams(adBtnParams);
+        rootLayout.addView(btnWatchAd);
+
+        setContentView(rootLayout);
+
+        // बटन क्लिक इवेंट्स
+        btnSpin.setOnClickListener(v -> {
+            if (!isSpinning) {
+                if (spinsLeft > 0) {
+                    spinWheel();
+                } else {
+                    Toast.makeText(this, "स्पिन खत्म! नीचे नीला बटन दबाकर +3 फ्री स्पिन पाएं।", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+
+        btnWatchAd.setOnClickListener(v -> showRewardedAd());
+    }
+
+    private void updateUI() {
+        tvCoins.setText("कॉइन्स: " + coins);
+        tvSpinsLeft.setText("स्पिन बचे: " + spinsLeft);
+        tvTopCoins.setText("🪙 " + coins);
+
+        // डेटा सेव करें
+        prefs.edit()
+                .putInt("coins", coins)
+                .putInt("spinsLeft", spinsLeft)
+                .apply();
+    }
+
+    private void spinWheel() {
+        isSpinning = true;
+        spinsLeft--;
+        updateUI();
+
+        Random random = new Random();
+        int randomAngle = random.nextInt(360) + 1800; // कम से कम 5 चक्कर
+        float targetDegree = currentDegree + randomAngle;
+
+        RotateAnimation rotate = new RotateAnimation(
+                currentDegree, targetDegree,
+                Animation.RELATIVE_TO_SELF, 0.5f,
+                Animation.RELATIVE_TO_SELF, 0.5f
+        );
+        rotate.setDuration(3500);
+        rotate.setFillAfter(true);
+        rotate.setInterpolator(new DecelerateInterpolator());
+
+        rotate.setAnimationListener(new Animation.AnimationListener() {
+            @Override
+            public void onAnimationStart(Animation animation) {}
+
+            @Override
+            
